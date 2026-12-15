@@ -98,14 +98,19 @@ samples\               demo clips (WAV)
  
 WHO WROTE WHAT
 --------------
-Karim Diaa 
+
+Karim Diaa
   - FFT , Hamming window, STFT                         (shazam_core.py)
+    
 Amr Ehab, Marwan Waleed
   - Peak picking                                       (Peak.py)
+
 Yehia Ahmed 
   - Hash generation                                    (Hashing.py)
+
 Yehia Ahmed , Karim Diaa
   - Database builder and matcher                       (recognizer.py)
+
 Mohamed Thawry , Hassan Ali
   - Demo program / executable entry                    (main.py)
  
