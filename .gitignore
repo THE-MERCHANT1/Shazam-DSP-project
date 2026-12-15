@@ -1,0 +1,7 @@
+songs
+clips
+songReco/fingerprints.pkl
+.venv
+*samples
+__pycache__
+.idea

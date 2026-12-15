@@ -7,9 +7,9 @@ import wave
 from shazam_core import load_wav_mono
 from hashing import fingerprint, HOP
 
-DB_FILE = "fingerprints.pkl"
-MIN_VOTES = 10
-MIN_RATIO = 2.0
+DB_FILE = "songReco/fingerprints.pkl"
+MIN_VOTES = 10          # a winner needs at least this many votes at one offset
+MIN_RATIO = 2.0         # ...and at least this many times the runner-up
 
 
 def build_db(folder, db_path=DB_FILE, max_seconds=None):
@@ -41,9 +41,14 @@ def load_db(db_path=DB_FILE):
 
 def identify(sig, sr, db):
 
+    hashes, _ = fingerprint(sig)
+    return identify_hashes(hashes, sr, db)
+
+
+def identify_hashes(hashes, sr, db):
+
     if sr != db["sr"]:
         print("WARNING: clip is %d Hz but database was built at %d Hz" % (sr, db["sr"]))
-    hashes, _ = fingerprint(sig)
     votes = {}                                   # (song_id, offset) -> count
     for h, tq in hashes:
         for sid, td in db["table"].get(h, ()):
@@ -80,19 +85,68 @@ def cut_clip(src, start, length, dst):
         out.writeframes(frames)
 
 
+
+def fail(msg):
+    print("Error: " + msg)
+    sys.exit(1)
+
+
+def check_wav(path):
+
+    if not os.path.exists(path):
+        fail("file not found: " + path)
+    if os.path.isdir(path):
+        fail("%s is a folder, expected a .wav file" % path)
+    if not path.lower().endswith(".wav"):
+        fail("%s is not a .wav file" % path)
+    try:
+        with wave.open(path, "rb") as w:
+            if w.getsampwidth() != 2:
+                fail("%s is not 16-bit PCM (convert it to 16-bit WAV first)" % path)
+            if w.getnframes() == 0:
+                fail("%s contains no audio" % path)
+    except (wave.Error, EOFError):
+        fail("%s is not a valid PCM WAV file (compressed or corrupted?)" % path)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd == "build":
-        build_db(sys.argv[2])
-    elif cmd == "cut":
-        cut_clip(sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), sys.argv[5])
-        print("Wrote", sys.argv[5])
-    elif cmd == "identify":
-        db = load_db()
-        sr, sig = load_wav_mono(sys.argv[2])
-        winner, ranking = identify(sig, sr, db)
-        for name, v, off in ranking[:5]:
-            print("  %-30s %4d votes  (offset %.1f s)" % (name, v, off))
-        print("Identified:", winner if winner else "no confident match")
-    else:
-        print(__doc__)
+    try:
+        if cmd == "build":
+            if len(sys.argv) != 3:
+                fail("usage: python Recognize.py build <songs_folder>")
+            if not os.path.isdir(sys.argv[2]):
+                fail("folder not found: " + sys.argv[2])
+            build_db(sys.argv[2])
+        elif cmd == "cut":
+            if len(sys.argv) != 6:
+                fail("usage: python Recognize.py cut <in.wav> <start_s> <length_s> <out.wav>")
+            check_wav(sys.argv[2])
+            try:
+                start, length = float(sys.argv[3]), float(sys.argv[4])
+            except ValueError:
+                fail("start and length must be numbers (seconds)")
+            with wave.open(sys.argv[2], "rb") as w:
+                dur = w.getnframes() / w.getframerate()
+            if start < 0 or length <= 0 or start >= dur:
+                fail("start must be inside the song (0 to %.1f s) and length > 0" % dur)
+            cut_clip(sys.argv[2], start, length, sys.argv[5])
+            print("Wrote", sys.argv[5])
+        elif cmd == "identify":
+            if len(sys.argv) != 3:
+                fail("usage: python Recognize.py identify <clip.wav>")
+            check_wav(sys.argv[2])
+            if not os.path.exists(DB_FILE):
+                fail("no database found. Build one first: python Recognize.py build songs/")
+            db = load_db()
+            sr, sig = load_wav_mono(sys.argv[2])
+            winner, ranking = identify(sig, sr, db)
+            for name, v, off in ranking[:5]:
+                print("  %-30s %4d votes  (offset %.1f s)" % (name, v, off))
+            print("Identified:", winner if winner else "no confident match")
+        else:
+            print(__doc__)
+    except KeyboardInterrupt:
+        fail("cancelled")
+    except (OSError, wave.Error, ValueError, EOFError) as e:
+        fail(str(e))
